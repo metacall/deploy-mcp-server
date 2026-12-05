@@ -41,7 +41,7 @@ Set these variables in the server process environment. The server does not load 
 
 | Variable | Purpose |
 | --- | --- |
-| `METACALL_TOKEN` | Required startup token for cloud authentication; use `local` for local FaaS. |
+| `METACALL_TOKEN` | Required startup token for cloud authentication, available from your account at [dashboard.metacall.io](https://dashboard.metacall.io); use `local` for local FaaS. |
 | `METACALL_BASE_URL` | Required API URL: `https://dashboard.metacall.io` for cloud or `http://localhost:9100` locally. |
 | `METACALL_WORKSPACE_ROOT` | Absolute, existing directory required for `projectPath` and `zipPath` uploads. Paths and resolved symlinks must stay within it. |
 
@@ -75,6 +75,16 @@ For clients using an `mcpServers` configuration:
     }
   }
 }
+```
+
+For Claude Code, add the server with one command:
+
+```bash
+claude mcp add metacall \
+  -e METACALL_TOKEN=your_token_here \
+  -e METACALL_BASE_URL=https://dashboard.metacall.io \
+  -e METACALL_WORKSPACE_ROOT=/absolute/path/to/projects \
+  -- npx -y @metacall/deploy-mcp-server
 ```
 
 To run a source checkout, set `"command"` to `"node"` and `"args"` to `["/absolute/path/to/deploy-mcp-server/dist/index.js"]`. On Windows, use absolute paths such as `C:/projects` or escape backslashes in JSON. For local FaaS, set the token to `local` and the base URL to `http://localhost:9100`.

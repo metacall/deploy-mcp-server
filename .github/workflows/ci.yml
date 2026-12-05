@@ -72,6 +72,9 @@ jobs:
                       exit 1
                   fi
 
+            - name: Update npm
+              run: npm install -g npm@latest
+
             - name: Publish
               run: |
                   unset NODE_AUTH_TOKEN

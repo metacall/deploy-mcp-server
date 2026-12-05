@@ -20,7 +20,7 @@ import { redactCredentials } from "./protocol/client.js";
 const server = new Server(
   {
     name: "deploy-mcp-server",
-    version: "1.0.0"
+    version: "1.0.1"
   },
   {
     capabilities: {
