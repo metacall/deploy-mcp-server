@@ -68,7 +68,7 @@ describe("Unit MCP Server", function () {
   it("server identity", () => {
     deepStrictEqual(client.getServerVersion(), {
       name: "deploy-mcp-server",
-      version: "1.0.0"
+      version: "1.0.1"
     });
   });
 

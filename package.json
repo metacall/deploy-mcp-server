@@ -1,6 +1,6 @@
 {
   "name": "@metacall/deploy-mcp-server",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "MCP server for deploying and invoking functions on MetaCall FaaS.",
   "license": "Apache-2.0",
   "repository": {
