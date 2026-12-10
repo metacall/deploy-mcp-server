@@ -15,18 +15,21 @@ const metacallProtocol =
   metacallProtocolImport;
 
 const baseURL = process.env.METACALL_BASE_URL;
-const credentials = new Set([process.env.METACALL_TOKEN]);
-let activeCredential = process.env.METACALL_TOKEN;
-export let api: API = metacallProtocol(activeCredential, baseURL);
-
+const { protocol, hostname } = new URL(baseURL);
+if (!["http:", "https:"].includes(protocol)) {
+  throw new Error("METACALL_BASE_URL must use http: or https:");
+}
 // metacall/faas has no await/refresh and only a logs placeholder. Protocol only routes
 // invocations to it when the hostname is literally localhost; loopback IPs would send
 // local calls to MetaCall Cloud, so reject them rather than run in a split mode.
-const hostname = new URL(baseURL).hostname;
 if (["127.0.0.1", "[::1]"].includes(hostname)) {
   throw new Error("METACALL_BASE_URL must use localhost for local FaaS: @metacall/protocol routes local invocations only for the hostname localhost");
 }
 export const local = hostname === "localhost";
+
+const credentials = new Set([process.env.METACALL_TOKEN]);
+let activeCredential = process.env.METACALL_TOKEN;
+export let api: API = metacallProtocol(activeCredential, baseURL);
 
 let refreshing: Promise<void> | undefined;
 let renewAfter = 0;
