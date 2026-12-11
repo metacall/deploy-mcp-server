@@ -17,7 +17,7 @@ const metacallProtocol =
 const baseURL = process.env.METACALL_BASE_URL;
 const { protocol, hostname } = new URL(baseURL);
 if (!["http:", "https:"].includes(protocol)) {
-  throw new Error("METACALL_BASE_URL must use http: or https:");
+  throw new Error("METACALL_BASE_URL must use http:// or https:// (e.g. http://localhost:9100).");
 }
 // metacall/faas has no await/refresh and only a logs placeholder. Protocol only routes
 // invocations to it when the hostname is literally localhost; loopback IPs would send
