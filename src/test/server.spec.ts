@@ -278,7 +278,6 @@ describe("Unit MCP Server", function () {
 
     strictEqual(result.isError, true);
     match(failureText(result), /suffix/);
-    match(failureText(result), /container/);
   });
 
   it("an unknown tool stays a protocol error", async () => {

@@ -12,7 +12,7 @@ export const logsTool: MCPToolDefinition = {
   name: "logs",
 
   description:
-    "Retrieve logs from a MetaCall deployment container. The container usually matches the runtime language used in the deployment (e.g., python, node).Use this tool when debugging a deployment or checking runtime output.",
+    'Retrieve logs from a MetaCall deployment container. Use container "deploy" for what the running app printed (startup and request lines), or another container such as "source" for its build job log (image build, package download, unzip). If unsure which container to use, call it without container first to list the available ones. Use this tool when debugging a deployment or checking runtime output.',
 
   schema: LogsSchema,
   annotations: {
@@ -26,12 +26,21 @@ export const logsTool: MCPToolDefinition = {
         throw new Error("Local FaaS does not support logs");
       }
 
+      // Same choice as the official CLI: "deploy" plus one container per job.
+      if (container === undefined) {
+        return {
+          deployment: suffix,
+          containers: ["deploy", ...await api.availableJobLogs(suffix)]
+        };
+      }
+
+      const type = container === "deploy" ? LogType.Deploy : LogType.Job;
       const deployment = await api.inspectByName(suffix);
       const prefix = deployment.prefix;
       const version = deployment.version;
       const rawLogs = await api.logs(
         container,
-        LogType.Deploy,
+        type,
         prefix,
         suffix,
         version
@@ -43,6 +52,7 @@ export const logsTool: MCPToolDefinition = {
       return {
         deployment: suffix,
         container,
+        type,
         version,
         logs: bytes.subarray(0, end).toString(),
         ...(bytes.length > MAX_LOG_BYTES ? { truncated: true, originalBytes: bytes.length } : {})
