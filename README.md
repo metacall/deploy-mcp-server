@@ -126,7 +126,7 @@ Every tool carries MCP annotations so clients can decide what to confirm: `valid
 | `fileList` | `url`, `branch` | List files in a repository branch. |
 | `call` | `function`, `suffix?`, `args?` | Invoke a function. |
 | `await` | `function`, `suffix?`, `args?` | Invoke an async function on cloud. |
-| `logs` | `suffix`, `container` | Read cloud runtime logs. |
+| `logs` | `suffix`, `container?` | Read cloud logs. `container` is `deploy` (running app output) or a build job container such as `source` (build log); omit it to list the available containers. |
 
 For `deploy`, `resourceType` is `Package` or `Repository` and `plan` is `Essential`, `Standard` or `Premium`. Use the `packageId` returned by `upload` or the `repositoryId` returned by `add` as `name`. `release` is a deployment release identifier, not a Git branch. Cloud deployments require an available subscription plan; check `inspect` and `listSubscriptions` first. `env` defaults to `[]` and contains `{ "name": "KEY", "value": "value" }` entries. `deployDelete.version` defaults to `v1`.
 
