@@ -313,4 +313,41 @@ describe("Local FaaS base URL", () => {
       await new Promise<void>(resolve => backend.close(() => resolve()));
     }
   });
+
+  it("rejects scheme-less or non-HTTP(S) base URLs at startup", () => {
+    const token = "scheme-secret-token";
+    for (const url of ["localhost:9100", "ftp://localhost:9100"]) {
+      const result = spawnSync(process.execPath, ["dist/index.js"], {
+        encoding: "utf8",
+        input: "",
+        timeout: 10000,
+        env: { ...process.env, METACALL_TOKEN: token, METACALL_BASE_URL: url }
+      });
+      notStrictEqual(result.status, 0, url);
+      match(result.stderr, /METACALL_BASE_URL must use http:\/\/ or https:\/\/ \(e\.g\. http:\/\/localhost:9100\)\./, url);
+      ok(!result.stdout.includes(token) && !result.stderr.includes(token), `${url} must not expose the token`);
+    }
+  });
+
+  it("accepts http and https localhost base URLs at startup", async () => {
+    for (const url of ["http://localhost:9100", "https://localhost:9100"]) {
+      const client = new Client({ name: "base-url-startup-test", version: "1.0.0" });
+      try {
+        await client.connect(
+          new StdioClientTransport({
+            command: process.execPath,
+            args: ["dist/index.js"],
+            env: {
+              METACALL_TOKEN: "local",
+              METACALL_BASE_URL: url
+            }
+          })
+        );
+        const { contents } = await client.readResource({ uri: "metacall://context" });
+        deepStrictEqual(JSON.parse((contents[0] as { text: string }).text), { target: "local" });
+      } finally {
+        await client.close();
+      }
+    }
+  });
 });
