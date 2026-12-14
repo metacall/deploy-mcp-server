@@ -2,7 +2,7 @@ import { createToolHandler } from "../toolFactory.js";
 import { CallSchema } from "../schemas/call.schema.js";
 import type { MCPToolDefinition } from "../types.js";
 import { api, local } from "../../protocol/client.js";
-import { resolveDeployment } from "../../context.js";
+import { withDeployment } from "../../context.js";
 
 export const callTool: MCPToolDefinition = {
   name: "call",
@@ -16,8 +16,7 @@ export const callTool: MCPToolDefinition = {
   },
   execute: createToolHandler(
     CallSchema,
-    async ({ suffix, function: fn, args }) => {
-      const deployment = await resolveDeployment(suffix);
+    ({ suffix, function: fn, args }) => withDeployment(suffix, async deployment => {
       let parameters = args ?? {};
       if (local) {
         const matches = deployment.functions.filter(func => func.name === fn);
@@ -45,6 +44,6 @@ export const callTool: MCPToolDefinition = {
         version: deployment.version,
         result
       };
-    }
+    })
   )
 };

@@ -18,8 +18,8 @@ export function getContext(): { target: "local" | "cloud"; activeDeployment?: Ac
   return { target: local ? "local" : "cloud", activeDeployment };
 }
 
-export function setActiveDeployment(deployment: Deployment): ActiveDeployment {
-  activeDeployment = {
+function deploymentContext(deployment: Deployment): ActiveDeployment {
+  return {
     prefix: deployment.prefix,
     suffix: deployment.suffix,
     version: deployment.version,
@@ -30,17 +30,27 @@ export function setActiveDeployment(deployment: Deployment): ActiveDeployment {
       })))
     )
   };
-  return activeDeployment;
 }
 
-export async function resolveDeployment(suffix?: string): Promise<ActiveDeployment> {
-  if (suffix !== undefined) {
-    return setActiveDeployment(await api.inspectByName(suffix));
+export function setActiveDeployment(deployment: Deployment): void {
+  activeDeployment = deploymentContext(deployment);
+}
+
+export async function withDeployment<T>(
+  suffix: string | undefined,
+  invoke: (deployment: ActiveDeployment) => Promise<T>
+): Promise<T> {
+  if (suffix === undefined) {
+    if (!activeDeployment) {
+      throw new Error("No active deployment. Provide a suffix or deploy/inspectByName a deployment first.");
+    }
+    return invoke(activeDeployment);
   }
-  if (!activeDeployment) {
-    throw new Error("No active deployment. Provide a suffix or deploy/inspectByName a deployment first.");
-  }
-  return activeDeployment;
+
+  const deployment = deploymentContext(await api.inspectByName(suffix));
+  const result = await invoke(deployment);
+  activeDeployment = deployment;
+  return result;
 }
 
 export function clearActiveDeployment(prefix: string, suffix: string, version: string): void {

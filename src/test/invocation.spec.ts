@@ -140,6 +140,21 @@ describe("Unit Invocation", () => {
     });
   }
 
+  for (const name of ["call", "await"]) {
+    it(`failed ${name} with an explicit suffix preserves the active deployment`, async () => {
+      await execute("inspectByName", { suffix: "other-suffix" });
+      invocationStatus = 502;
+
+      await rejects(
+        execute(name, { suffix: "test-suffix", function: "subtract" }),
+        /Bad Gateway/
+      );
+
+      const { getContext } = await import("../context.js");
+      strictEqual(getContext().activeDeployment?.suffix, "other-suffix");
+    });
+  }
+
   it("missing deployment", async () => {
     for (const name of ["call", "await"]) {
       requests.length = 0;
