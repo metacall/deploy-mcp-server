@@ -1,4 +1,4 @@
-import { api } from "../../protocol/client.js";
+import { api, local } from "../../protocol/client.js";
 import { setActiveDeployment } from "../../context.js";
 import { createToolHandler } from "../toolFactory.js";
 import { DeploySchema } from "../schemas/deploy.schema.js";
@@ -40,9 +40,12 @@ Parameters:
       );
 
       const inspected = await waitFor(async () => {
-        const current = await api.inspectByName(deployment.suffix);
+        const current = (await api.inspect()).find(entry =>
+          entry.suffix === deployment.suffix &&
+          (local || (entry.prefix === deployment.prefix && entry.version === deployment.version))
+        );
 
-        if (current.status === "create") {
+        if (!current || current.status === "create") {
           throw new Error("Deployment not ready yet");
         }
 

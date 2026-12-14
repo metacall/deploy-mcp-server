@@ -7,6 +7,8 @@ const created = {
   version: "v3"
 };
 
+const ready = { ...created, status: "ready", packages: {}, ports: [] };
+
 describe("Unit Deploy", () => {
   const originalFetch = globalThis.fetch;
   const originalSetTimeout = globalThis.setTimeout;
@@ -14,6 +16,7 @@ describe("Unit Deploy", () => {
   const originalBaseURL = process.env.METACALL_BASE_URL;
   const requests: string[] = [];
   let statuses: string[] = [];
+  let existingDeployments: typeof ready[];
   let tool: MCPToolDefinition;
 
   const execute = () => tool.execute({
@@ -34,6 +37,7 @@ describe("Unit Deploy", () => {
   beforeEach(() => {
     requests.length = 0;
     statuses = [];
+    existingDeployments = [];
     globalThis.setTimeout = ((callback: () => void) =>
       originalSetTimeout(callback, 0)) as typeof setTimeout;
     globalThis.fetch = async (input, init) => {
@@ -46,12 +50,10 @@ describe("Unit Deploy", () => {
       }
 
       if (url === "https://dashboard.metacall.io/api/inspect") {
-        return Response.json([{
-          ...created,
-          status: statuses.shift() ?? "create",
-          packages: {},
-          ports: []
-        }]);
+        return Response.json([
+          ...existingDeployments,
+          { ...ready, status: statuses.shift() ?? "create" }
+        ]);
       }
 
       throw new Error(`Unexpected fetch: ${url}`);
@@ -83,6 +85,17 @@ describe("Unit Deploy", () => {
       "https://dashboard.metacall.io/api/inspect",
       "https://dashboard.metacall.io/api/inspect"
     ]);
+  });
+
+  it("waits for the created version when an older version is already ready", async () => {
+    existingDeployments = [{ ...ready, version: "v2" }];
+    statuses = ["create", "ready"];
+
+    await execute();
+
+    const { getContext } = await import("../context.js");
+    strictEqual(getContext().activeDeployment?.version, "v3");
+    strictEqual(requests.length, 3);
   });
 
   it("failure", async () => {
