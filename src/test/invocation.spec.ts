@@ -68,6 +68,10 @@ describe("Unit Invocation", () => {
         return new Response("log line");
       }
 
+      if (url === "https://dashboard.metacall.io/api/deploy/availablejoblogs") {
+        return Response.json(["source"]);
+      }
+
       if (url === "https://dashboard.metacall.io/api/deploy/delete") {
         return Response.json("deleted");
       }
@@ -176,10 +180,34 @@ describe("Unit Invocation", () => {
     await rejects(execute("await", { function: "subtract" }), /No active deployment/);
   });
 
-  it("logs prefix and suffix ordering", async () => {
-    deepStrictEqual(await execute("logs", { suffix: "test-suffix", container: "node" }), {
+  it("logs without container lists the available containers", async () => {
+    deepStrictEqual(await execute("logs", { suffix: "test-suffix" }), {
       deployment: "test-suffix",
-      container: "node",
+      containers: ["deploy", "source"]
+    });
+    deepStrictEqual(requests, [{
+      url: "https://dashboard.metacall.io/api/deploy/availablejoblogs",
+      method: "POST",
+      body: JSON.stringify({ suffix: "test-suffix" })
+    }]);
+  });
+
+  for (const [container, type] of [["deploy", "deploy"], ["source", "job"]]) {
+    it(`logs container ${container} reads ${type} logs`, async () => {
+      strictEqual((await execute("logs", { suffix: "test-suffix", container })).type, type);
+      deepStrictEqual(requests.map(request => request.url), [
+        "https://dashboard.metacall.io/api/inspect",
+        "https://dashboard.metacall.io/api/deploy/logs"
+      ]);
+      strictEqual(JSON.parse(String(requests[1].body)).type, type);
+    });
+  }
+
+  it("logs prefix and suffix ordering", async () => {
+    deepStrictEqual(await execute("logs", { suffix: "test-suffix", container: "source" }), {
+      deployment: "test-suffix",
+      container: "source",
+      type: "job",
       version: "v3",
       logs: "log line"
     });
@@ -187,8 +215,8 @@ describe("Unit Invocation", () => {
       url: "https://dashboard.metacall.io/api/deploy/logs",
       method: "POST",
       body: JSON.stringify({
-        container: "node",
-        type: "deploy",
+        container: "source",
+        type: "job",
         prefix: "test-prefix",
         suffix: "test-suffix",
         version: "v3"

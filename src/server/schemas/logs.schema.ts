@@ -9,7 +9,8 @@ export const LogsSchema = z.object({
 
   container: z
     .string()
+    .optional()
     .describe(
-      "Runtime container name whose logs should be retrieved. Examples: python, node, rust."
+      'Which logs to read. "deploy" is what the running app printed (startup and request lines); any other container (e.g. "source") is a build job log (image build, package download, unzip). Omit it to get the list of available containers.'
     )
 });
