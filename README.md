@@ -107,7 +107,7 @@ In PowerShell, enter the command on one line and replace `/tmp` with an existing
 
 `?` marks optional arguments; tools with no arguments accept `{}` or no `arguments` at all.
 
-Every tool carries MCP annotations so clients can decide what to confirm: `validate`, `deployEnabled`, `inspect`, `inspectByName`, `listSubscriptions`, `listSubscriptionsDeploys`, `branchList`, `fileList` and `logs` are read-only, `deployDelete` is destructive, and `call` and `await` run arbitrary deployed code so they leave the client's default destructive hint in place.
+Every tool carries MCP annotations so clients can decide what to confirm: `validate`, `deployEnabled`, `inspect`, `inspectByName`, `listSubscriptions`, `listSubscriptionsDeploys`, `previewUpload`, `branchList`, `fileList` and `logs` are read-only, `deployDelete` is destructive, and `call` and `await` run arbitrary deployed code so they leave the client's default destructive hint in place.
 
 | Tool | Arguments | Purpose |
 | --- | --- | --- |
@@ -118,6 +118,7 @@ Every tool carries MCP annotations so clients can decide what to confirm: `valid
 | `listSubscriptionsDeploys` | — | List deployments using subscriptions (see note below). |
 | `inspect` | — | List deployments and exported functions. |
 | `inspectByName` | `suffix` | Inspect and select a deployment. |
+| `previewUpload` | `projectPath` | Preview project files, runners and generated MetaCall JSONs without uploading. |
 | `upload` | `name`, exactly one of `projectPath` / `zipPath` / `zipBase64`, `jsons?`, `runners?` | Upload a package. |
 | `deploy` | `name`, `plan`, `resourceType`, `release`, `version`, `env?` | Deploy and wait for readiness. |
 | `add` | `url`, `branch`, `jsons?` | Register a Git repository. |
@@ -140,7 +141,7 @@ For `deploy`, `resourceType` is `Package` or `Repository` and `plan` is `Essenti
 
 `projectPath` packages files respecting `.gitignore`, detects dependency runners and uses existing `metacall.json` / `metacall-*.json` files. When none exist, it generates configurations for detected script languages, excluding the static-file catch-all. A project with no scripts needs its own MetaCall JSON. Generated configurations are embedded in the ZIP; the source directory is not changed.
 
-With `projectPath`, omit `jsons` and `runners`. Existing zip uploads may supply them explicitly; supported dependency runners are `nodejs`, `python`, `ruby` and `csharp`. `zipPath` must name a regular `.zip` file. Uploads are limited to 150,000,000 bytes.
+With `projectPath`, omit `jsons` and `runners`. Call `previewUpload` with `projectPath` beforehand to inspect the selected files (including any unignored files such as `.env`), detected runners and generated configuration filenames without creating an archive or uploading anything. Existing zip uploads may supply `jsons` and `runners` explicitly; supported dependency runners are `nodejs`, `python`, `ruby` and `csharp`. `zipPath` must name a regular `.zip` file. Uploads are limited to 150,000,000 bytes.
 
 ## Resources
 

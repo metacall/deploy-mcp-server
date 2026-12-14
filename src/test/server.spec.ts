@@ -15,6 +15,7 @@ const expectedTools = [
   "inspect",
   "inspectByName",
   "listSubscriptions",
+  "previewUpload",
   "upload",
   "deploy",
   "add",
@@ -115,6 +116,11 @@ describe("Unit MCP Server", function () {
       match(upload[name].description ?? "", /METACALL_WORKSPACE_ROOT/, name);
     }
     match(upload.zipPath.description ?? "", /\.zip/);
+
+    const preview = tools.find(tool => tool.name === "previewUpload")?.inputSchema.properties as
+      Record<string, { type?: string; description?: string }>;
+    strictEqual(preview.projectPath.type, "string");
+    match(preview.projectPath.description ?? "", /METACALL_WORKSPACE_ROOT/);
   });
 
   it("tools/list annotates behaviour for every tool", () => {
@@ -122,12 +128,12 @@ describe("Unit MCP Server", function () {
 
     for (const [name, annotation] of annotations) {
       ok(annotation.title, `${name} must carry a display title`);
-      strictEqual(annotation.openWorldHint, true, name);
+      strictEqual(annotation.openWorldHint, name !== "previewUpload", name);
       strictEqual(typeof annotation.readOnlyHint, "boolean", name);
     }
 
     for (const name of ["validate", "deployEnabled", "inspect", "inspectByName",
-      "listSubscriptions", "listSubscriptionsDeploys", "branchList", "fileList", "logs"]) {
+      "listSubscriptions", "listSubscriptionsDeploys", "previewUpload", "branchList", "fileList", "logs"]) {
       strictEqual(annotations.get(name)?.readOnlyHint, true, name);
     }
     for (const name of ["refresh", "upload", "deploy", "add", "deployDelete", "call", "await"]) {
@@ -158,6 +164,15 @@ describe("Unit MCP Server", function () {
     // The "exactly one of projectPath, zipPath or zipBase64" refinement is a Zod effect
     // and does not survive the JSON Schema conversion, so clients only see "name" required.
     deepStrictEqual(upload?.inputSchema.required, ["name"]);
+    strictEqual(Object.hasOwn(upload?.inputSchema.properties ?? {}, "dryRun"), false);
+  });
+
+  it("tools/list previewUpload required arguments", () => {
+    const preview = tools.find((tool) => tool.name === "previewUpload");
+
+    deepStrictEqual(preview?.inputSchema.required, ["projectPath"]);
+    strictEqual(preview?.annotations?.readOnlyHint, true);
+    strictEqual(preview?.annotations?.openWorldHint, false);
   });
 
   it("tools/list subscription counts describe entries rather than deployment usage", () => {
