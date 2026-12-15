@@ -15,7 +15,7 @@ describe("Unit Deploy", () => {
   const originalToken = process.env.METACALL_TOKEN;
   const originalBaseURL = process.env.METACALL_BASE_URL;
   const requests: string[] = [];
-  let statuses: string[] = [];
+  let statuses: (string | null)[] = [];
   let existingDeployments: typeof ready[];
   let tool: MCPToolDefinition;
 
@@ -50,10 +50,10 @@ describe("Unit Deploy", () => {
       }
 
       if (url === "https://dashboard.metacall.io/api/inspect") {
-        return Response.json([
-          ...existingDeployments,
-          { ...ready, status: statuses.shift() ?? "create" }
-        ]);
+        const status = statuses.shift();
+        return Response.json(status === null
+          ? existingDeployments
+          : [...existingDeployments, { ...ready, status: status ?? "create" }]);
       }
 
       throw new Error(`Unexpected fetch: ${url}`);
@@ -95,6 +95,17 @@ describe("Unit Deploy", () => {
 
     const { getContext } = await import("../context.js");
     strictEqual(getContext().activeDeployment?.version, "v3");
+    strictEqual(requests.length, 3);
+  });
+
+  it("waits for the created deployment to appear under its own prefix", async () => {
+    existingDeployments = [{ ...ready, prefix: "other-prefix" }];
+    statuses = [null, "ready"];
+
+    await execute();
+
+    const { getContext } = await import("../context.js");
+    strictEqual(getContext().activeDeployment?.prefix, created.prefix);
     strictEqual(requests.length, 3);
   });
 
