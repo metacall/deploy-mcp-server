@@ -13,6 +13,7 @@ type ActiveDeployment = Pick<Deployment, "prefix" | "suffix" | "version"> & {
 
 // One stdio process owns one session. Retain only identity and signatures.
 let activeDeployment: ActiveDeployment | undefined;
+const pendingSelections = new Set<ActiveDeployment>();
 
 export function getContext(): { target: "local" | "cloud"; activeDeployment?: ActiveDeployment } {
   return { target: local ? "local" : "cloud", activeDeployment };
@@ -48,16 +49,30 @@ export async function withDeployment<T>(
   }
 
   const deployment = deploymentContext(await api.inspectByName(suffix));
-  const result = await invoke(deployment);
-  activeDeployment = deployment;
-  return result;
+  pendingSelections.add(deployment);
+  try {
+    const result = await invoke(deployment);
+    if (pendingSelections.has(deployment)) {
+      activeDeployment = deployment;
+    }
+    return result;
+  } finally {
+    pendingSelections.delete(deployment);
+  }
 }
 
 export function clearActiveDeployment(prefix: string, suffix: string, version: string): void {
   // Local FaaS deletes by suffix alone; cloud requests identify a version too.
-  if (activeDeployment?.suffix === suffix && (local || (
-    activeDeployment.prefix === prefix && activeDeployment.version === version
-  ))) {
+  const matches = (deployment: ActiveDeployment) => deployment.suffix === suffix && (local || (
+    deployment.prefix === prefix && deployment.version === version
+  ));
+  if (activeDeployment && matches(activeDeployment)) {
     activeDeployment = undefined;
+  }
+  // An invocation started before deletion may still return a successful result.
+  for (const deployment of pendingSelections) {
+    if (matches(deployment)) {
+      pendingSelections.delete(deployment);
+    }
   }
 }

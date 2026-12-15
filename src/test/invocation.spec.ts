@@ -155,6 +155,36 @@ describe("Unit Invocation", () => {
     });
   }
 
+  for (const name of ["call", "await"]) {
+    it(`completed ${name} does not reselect a deployment deleted during invocation`, async () => {
+      await execute("inspectByName", { suffix: "test-suffix" });
+
+      let signalStarted!: () => void;
+      const started = new Promise<void>(resolve => { signalStarted = resolve; });
+      let releaseResponse!: () => void;
+      const responseReady = new Promise<void>(resolve => { releaseResponse = resolve; });
+      const fetch = globalThis.fetch;
+      globalThis.fetch = async (input, init) => {
+        const response = await fetch(input, init);
+        if (String(input).endsWith(`/${name}/subtract`)) {
+          signalStarted();
+          await responseReady;
+        }
+        return response;
+      };
+
+      const invocation = execute(name, { suffix: "test-suffix", function: "subtract" });
+      try {
+        await Promise.race([started, invocation]);
+        await execute("deployDelete", { suffix: "test-suffix", version: "v3" });
+      } finally {
+        releaseResponse();
+      }
+      strictEqual((await invocation).deployment, "test-suffix");
+      await rejects(execute(name, { function: "subtract" }), /No active deployment/);
+    });
+  }
+
   it("missing deployment", async () => {
     for (const name of ["call", "await"]) {
       requests.length = 0;
