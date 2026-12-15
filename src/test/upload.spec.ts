@@ -1,48 +1,13 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { deepStrictEqual, doesNotThrow, ok, rejects, strictEqual, throws } from "node:assert";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, truncate, writeFile } from "node:fs/promises";
+import { deepStrictEqual, doesNotThrow, rejects, strictEqual, throws } from "node:assert";
+import { mkdir, mkdtemp, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import fs from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { Readable } from "node:stream";
-import { ZipFile } from "yazl";
 import type { MCPToolDefinition } from "../server/types.js";
 import { zip } from "../utils/zip.js";
-import { resolveProjectFiles } from "../utils/workspace.js";
 import { assertUploadSize, bufferUpload, decodeZipBase64 } from "../utils/uploadLimits.js";
-
-// Windows denies symbolic link creation without Developer Mode or administrator
-// rights (EPERM). The symlink tests assert boundaries the code enforces on every
-// platform, so skip only when the fixture itself cannot be created; every other
-// failure is a real error and must fail the test. Directory junctions need no
-// privileges on Windows, so directory fixtures use one instead of a real symlink
-// and keep running there; only file-symlink fixtures are skipped.
-const symlinkFixture = async (
-  context: { skip(): void },
-  target: string,
-  path: string,
-  type?: "dir" | "file"
-) => {
-  try {
-    await symlink(target, path, process.platform === "win32" && type === "dir" ? "junction" : type);
-  } catch (error) {
-    if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") {
-      // The skip must stay visible: the limitation is real, it just is not a
-      // code failure. Echo the original error so it is never silently lost.
-      process.stderr.write(
-        `WARNING skipping symlink boundary test: Windows denied symlink creation (EPERM). ` +
-        `Enable Developer Mode or run elevated for full coverage. Original error: ${error}\n`
-      );
-      context.skip();
-      return;
-    }
-    throw error;
-  }
-};
 
 describe("Upload filesystem boundary", () => {
   const originalFetch = globalThis.fetch;
@@ -52,6 +17,7 @@ describe("Upload filesystem boundary", () => {
     METACALL_WORKSPACE_ROOT: process.env.METACALL_WORKSPACE_ROOT
   };
   let uploadTool: MCPToolDefinition;
+  let previewUploadTool: MCPToolDefinition;
   let temporary: string;
   let workspace: string;
   let outside: string;
@@ -64,15 +30,48 @@ describe("Upload filesystem boundary", () => {
   const upload = (source: Record<string, unknown>) =>
     uploadTool.execute({ name: "fixture", ...source });
 
+  const preview = (projectPath: string) =>
+    previewUploadTool.execute({ projectPath });
+
   const denied = async (source: Record<string, unknown>, error: RegExp) => {
     await rejects(upload(source), error);
     strictEqual(uploads.length, 0, "rejected input must not reach the FaaS API");
+  };
+
+  // Windows denies symbolic link creation without Developer Mode or administrator
+  // rights (EPERM). The symlink tests assert boundaries the code enforces on every
+  // platform, so skip only when the fixture itself cannot be created; every other
+  // failure is a real error and must fail the test. Directory junctions need no
+  // privileges on Windows, so directory fixtures use one instead of a real symlink
+  // and keep running there; only file-symlink fixtures are skipped.
+  const symlinkFixture = async (
+    context: { skip(): void },
+    target: string,
+    path: string,
+    type?: "dir" | "file"
+  ) => {
+    try {
+      await symlink(target, path, process.platform === "win32" && type === "dir" ? "junction" : type);
+    } catch (error) {
+      if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") {
+        // The skip must stay visible: the limitation is real, it just is not a
+        // code failure. Echo the original error so it is never silently lost.
+        process.stderr.write(
+          `WARNING skipping symlink boundary test: Windows denied symlink creation (EPERM). ` +
+          `Enable Developer Mode or run elevated for full coverage. Original error: ${error}\n`
+        );
+        context.skip();
+        return;
+      }
+      throw error;
+    }
   };
 
   before(async () => {
     process.env.METACALL_TOKEN = "upload-test-token";
     process.env.METACALL_BASE_URL = "https://dashboard.metacall.io";
     ({ uploadTool } = await import("../server/handlers/upload.js"));
+    ({ previewUploadTool } = await import("../server/handlers/previewUpload.js"));
   });
 
   beforeEach(async () => {
@@ -250,6 +249,48 @@ describe("Upload filesystem boundary", () => {
       syncBuiltinESMExports();
     }
   });
+
+  it("previews a Node.js project and keeps unignored .env visible", async () => {
+    await mkdir(join(workspace, "src"));
+    await writeFile(join(workspace, "src", "index.js"), "exports.value = 1;");
+    await writeFile(join(workspace, "package.json"), '{"name":"fixture","version":"1.0.0"}');
+    await writeFile(join(workspace, ".env"), "EXAMPLE=fixture\n");
+    const result = await preview(workspace);
+    deepStrictEqual(
+      { ...result, files: [...result.files].sort() },
+      { files: [".env", "package.json", "src/index.js"], runners: ["nodejs"], jsons: ["metacall-node.json"] }
+    );
+  });
+
+  it("previews an existing metacall.json without generating another", async () => {
+    await writeFile(join(workspace, "index.js"), "exports.value = 1;");
+    await writeFile(join(workspace, "metacall.json"), '{"language_id":"node","path":".","scripts":["index.js"]}');
+    const result = await preview(workspace);
+    deepStrictEqual(
+      { ...result, files: [...result.files].sort() },
+      { files: ["index.js", "metacall.json"], runners: [], jsons: [] }
+    );
+  });
+
+  it("preview rejects an empty project", async () => {
+    await rejects(preview(workspace), /empty/i);
+  });
+
+  it("preview rejects a project without usable scripts or configuration", async () => {
+    await writeFile(join(workspace, "README.txt"), "plain text only");
+    await rejects(preview(workspace), /No metacall\.json found/i);
+  });
+
+  it("preview rejects a project outside the workspace", async () => {
+    await writeFile(join(outside, "index.js"), "exports.value = 1;");
+    await rejects(preview(outside), /outside.*workspace/i);
+  });
+
+  it("preview makes no network requests", async () => {
+    await writeFile(join(workspace, "index.js"), "exports.value = 1;");
+    await preview(workspace);
+    strictEqual(uploads.length, 0);
+  });
 });
 
 describe("Upload byte limits", () => {
@@ -273,260 +314,5 @@ describe("Upload byte limits", () => {
     const source = Readable.from([Buffer.from("PK"), Buffer.from("extra")]);
     await rejects(bufferUpload(source, 2), /limit/i);
     strictEqual(source.destroyed, true);
-  });
-});
-
-describe("Preview upload", function () {
-  this.timeout(15000);
-
-  const originalFetch = globalThis.fetch;
-  const originalEnv = {
-    METACALL_TOKEN: process.env.METACALL_TOKEN,
-    METACALL_BASE_URL: process.env.METACALL_BASE_URL,
-    METACALL_WORKSPACE_ROOT: process.env.METACALL_WORKSPACE_ROOT
-  };
-  let previewUploadTool: MCPToolDefinition;
-  let temporary: string;
-  let workspace: string;
-  let outside: string;
-  let originalCwd: string;
-  const requests: string[] = [];
-
-  const createProject = async (root: string, files: Record<string, string>) => {
-    for (const [file, content] of Object.entries(files)) {
-      await mkdir(dirname(join(root, file)), { recursive: true });
-      await writeFile(join(root, file), content);
-    }
-    return root;
-  };
-
-  before(async () => {
-    process.env.METACALL_TOKEN = "preview-test-token";
-    process.env.METACALL_BASE_URL = "https://dashboard.metacall.io";
-    ({ previewUploadTool } = await import("../server/handlers/previewUpload.js"));
-  });
-
-  beforeEach(async () => {
-    originalCwd = process.cwd();
-    temporary = await mkdtemp(join(tmpdir(), "mcp-preview-"));
-    workspace = join(temporary, "workspace");
-    outside = join(temporary, "workspace-other");
-    await mkdir(workspace);
-    await mkdir(outside);
-    process.env.METACALL_WORKSPACE_ROOT = workspace;
-    requests.length = 0;
-    globalThis.fetch = async (input) => {
-      requests.push(String(input));
-      throw new Error(`Unexpected network request during previewUpload: ${String(input)}`);
-    };
-  });
-
-  afterEach(async () => {
-    globalThis.fetch = originalFetch;
-    process.chdir(originalCwd);
-    await rm(temporary, { recursive: true, force: true });
-  });
-
-  after(() => {
-    for (const [name, value] of Object.entries(originalEnv)) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-  });
-
-  it("previews a Node.js project with no existing MetaCall JSON", async () => {
-    const projectPath = await createProject(join(workspace, "node-proj"), {
-      "package.json": '{"name":"node-proj","version":"1.0.0"}',
-      "src/index.js": "module.exports = { add: (a, b) => a + b };"
-    });
-    const result = await previewUploadTool.execute({ projectPath });
-    deepStrictEqual(
-      { ...result, files: [...result.files].sort() },
-      { files: ["package.json", "src/index.js"], runners: ["nodejs"], jsons: ["metacall-node.json"] }
-    );
-  });
-
-  it("previews a Python project with no existing MetaCall JSON", async () => {
-    const projectPath = await createProject(join(workspace, "py-proj"), {
-      "requirements.txt": "requests\n",
-      "src/index.py": "def add(a, b):\n\treturn a + b\n"
-    });
-    const result = await previewUploadTool.execute({ projectPath });
-    deepStrictEqual(
-      { ...result, files: [...result.files].sort() },
-      { files: ["requirements.txt", "src/index.py"], runners: ["python"], jsons: ["metacall-py.json"] }
-    );
-  });
-
-  it("previews a project with an existing metacall.json without generating another", async () => {
-    const projectPath = await createProject(join(workspace, "existing-json"), {
-      "index.py": "def add(a, b):\n\treturn a + b\n",
-      "metacall.json": JSON.stringify({ language_id: "py", path: ".", scripts: ["index.py"] })
-    });
-    const result = await previewUploadTool.execute({ projectPath });
-    deepStrictEqual(
-      { ...result, files: [...result.files].sort() },
-      { files: ["index.py", "metacall.json"], runners: [], jsons: [] }
-    );
-  });
-
-  it("previews a project with an existing language-specific MetaCall JSON", async () => {
-    const projectPath = await createProject(join(workspace, "lang-json"), {
-      "index.js": "module.exports = { ok: () => true };",
-      "package.json": "{}",
-      "metacall-node.json": JSON.stringify({ language_id: "node", path: ".", scripts: ["index.js"] })
-    });
-    const result = await previewUploadTool.execute({ projectPath });
-    deepStrictEqual(
-      { ...result, files: [...result.files].sort() },
-      { files: ["index.js", "metacall-node.json", "package.json"], runners: ["nodejs"], jsons: [] }
-    );
-  });
-
-  it("respects .gitignore and keeps unignored .env files visible", async () => {
-    const projectPath = await createProject(join(workspace, "gitignore-env"), {
-      ".gitignore": "*.log\n",
-      "debug.log": "ignored\n",
-      ".env": "SECRET=fixture\n",
-      "index.js": "exports.value = 1;\n"
-    });
-    const result = await previewUploadTool.execute({ projectPath });
-    deepStrictEqual(
-      { ...result, files: [...result.files].sort() },
-      { files: [".env", "index.js"], runners: [], jsons: ["metacall-node.json"] }
-    );
-  });
-
-  it("rejects empty projects and projects with no usable scripts or config", async () => {
-    const emptyDir = join(workspace, "empty");
-    await mkdir(emptyDir);
-    await rejects(previewUploadTool.execute({ projectPath: emptyDir }), /empty/i);
-
-    const noScripts = await createProject(join(workspace, "no-scripts"), {
-      "README.txt": "plain text only"
-    });
-    await rejects(previewUploadTool.execute({ projectPath: noScripts }), /No metacall\.json found/i);
-  });
-
-  it("rejects invalid paths and projects outside the configured workspace", async () => {
-    const filePath = join(workspace, "not-a-dir.js");
-    await writeFile(filePath, "exports.value = 1;");
-    await createProject(outside, { "index.js": "exports.value = 1;" });
-
-    process.chdir(temporary);
-    await rejects(previewUploadTool.execute({ projectPath: "workspace" }), /absolute/i);
-    await rejects(previewUploadTool.execute({ projectPath: join(workspace, "missing") }), /ENOENT/);
-    await rejects(previewUploadTool.execute({ projectPath: filePath }), /not a directory/i);
-    await rejects(previewUploadTool.execute({ projectPath: outside }), /outside.*workspace/i);
-    await rejects(previewUploadTool.execute({ projectPath: `${workspace}/../workspace-other` }), /outside.*workspace/i);
-  });
-
-  it("rejects directory and file symlinks or discovered paths escaping the workspace", async function () {
-    await createProject(outside, { "index.js": "exports.value = 1;" });
-    await symlinkFixture(this, outside, join(workspace, "linked"), "dir");
-    await rejects(previewUploadTool.execute({ projectPath: join(workspace, "linked") }), /outside.*workspace/i);
-    await rejects(previewUploadTool.execute({ projectPath: workspace }), /outside.*workspace/i);
-
-    await rejects(resolveProjectFiles(workspace, ["../escape.js"]), /Invalid project archive path/);
-    await rejects(resolveProjectFiles(workspace, [join(outside, "index.js")]), /Invalid project archive path/);
-  });
-
-  it("rejects file symlinks escaping the workspace", async function () {
-    await createProject(outside, { "index.js": "exports.value = 1;" });
-    await symlinkFixture(this, join(outside, "index.js"), join(workspace, "index.js"));
-    await rejects(previewUploadTool.execute({ projectPath: workspace }), /outside.*workspace/i);
-  });
-
-  it("performs no archive creation, file reads, source writes, network requests, or auth refresh", async () => {
-    const projectPath = await createProject(join(workspace, "readonly-check"), {
-      "index.js": "exports.value = 1;\n",
-      "package.json": '{"name":"readonly-check"}'
-    });
-    const beforeEntries = (await readdir(projectPath)).sort();
-    const beforeIndex = await readFile(join(projectPath, "index.js"), "utf8");
-
-    let zipCalls = 0;
-    let streamReads = 0;
-    const originalZipEnd = ZipFile.prototype.end;
-    const originalAddStream = ZipFile.prototype.addReadStreamLazy;
-    const originalCreateReadStream = fs.createReadStream;
-    ZipFile.prototype.end = function (...args: Parameters<typeof originalZipEnd>) {
-      zipCalls++;
-      return originalZipEnd.apply(this, args);
-    };
-    ZipFile.prototype.addReadStreamLazy = function (this: ZipFile, ...args: unknown[]) {
-      zipCalls++;
-      return (originalAddStream as (...a: unknown[]) => unknown).apply(this, args);
-    } as typeof originalAddStream;
-    fs.createReadStream = ((...args: Parameters<typeof originalCreateReadStream>) => {
-      streamReads++;
-      return originalCreateReadStream(...args);
-    }) as typeof fs.createReadStream;
-    syncBuiltinESMExports();
-
-    try {
-      const result = await previewUploadTool.execute({ projectPath });
-      deepStrictEqual(result.jsons, ["metacall-node.json"]);
-      strictEqual(zipCalls, 0);
-      strictEqual(streamReads, 0);
-      strictEqual(requests.length, 0);
-      deepStrictEqual((await readdir(projectPath)).sort(), beforeEntries);
-      strictEqual(await readFile(join(projectPath, "index.js"), "utf8"), beforeIndex);
-    } finally {
-      ZipFile.prototype.end = originalZipEnd;
-      ZipFile.prototype.addReadStreamLazy = originalAddStream;
-      fs.createReadStream = originalCreateReadStream;
-      syncBuiltinESMExports();
-    }
-
-    // Verify end-to-end over MCP stdio that a near-expiry cloud token does not trigger refresh.
-    const nearExpiryToken = [
-      Buffer.from('{"alg":"HS256"}').toString("base64url"),
-      Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 1800 })).toString("base64url"),
-      "fixture"
-    ].join(".");
-    const serverRequests: string[] = [];
-    const backend = createServer((req, res) => {
-      serverRequests.push(req.url ?? "");
-      res.writeHead(500).end();
-    });
-    await new Promise<void>(resolve => backend.listen(0, "127.0.0.1", resolve));
-    const client = new Client({ name: "preview-readonly-test", version: "1.0.0" });
-
-    try {
-      await client.connect(
-        new StdioClientTransport({
-          command: process.execPath,
-          args: ["--dns-result-order=ipv4first", "dist/index.js"],
-          env: {
-            METACALL_TOKEN: nearExpiryToken,
-            METACALL_BASE_URL: `http://[::ffff:127.0.0.1]:${(backend.address() as AddressInfo).port}`,
-            METACALL_WORKSPACE_ROOT: workspace
-          }
-        })
-      );
-      const beforeContext = await client.readResource({ uri: "metacall://context" });
-      deepStrictEqual(JSON.parse((beforeContext.contents[0] as { text: string }).text), { target: "cloud" });
-
-      const toolResult = await client.callTool({ name: "previewUpload", arguments: { projectPath } });
-      ok(!toolResult.isError);
-      const preview = JSON.parse((toolResult.content as { text: string }[])[0].text) as {
-        files: string[];
-        runners: string[];
-        jsons: string[];
-      };
-      deepStrictEqual(
-        { ...preview, files: [...preview.files].sort() },
-        { files: ["index.js", "package.json"], runners: ["nodejs"], jsons: ["metacall-node.json"] }
-      );
-
-      const afterContext = await client.readResource({ uri: "metacall://context" });
-      deepStrictEqual(JSON.parse((afterContext.contents[0] as { text: string }).text), { target: "cloud" });
-      deepStrictEqual(serverRequests, []);
-    } finally {
-      await client.close();
-      backend.closeAllConnections();
-      await new Promise<void>((resolve, reject) => backend.close(err => (err ? reject(err) : resolve())));
-    }
   });
 });

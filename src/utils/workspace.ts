@@ -36,7 +36,7 @@ export const workspacePath = async (
 export const resolveProjectFiles = async (
   source: string,
   files: string[],
-  generatedNames: string[] = []
+  generatedNames: string[]
 ) => {
   const root = await getWorkspaceRoot();
   // Validate every discovered file before opening or reporting archive entries.

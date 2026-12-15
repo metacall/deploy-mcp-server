@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isAbsolute } from "node:path";
 import { MAX_UPLOAD_BASE64_LENGTH } from "../../utils/uploadLimits.js";
 
-const absolutePath = z.string().min(1).refine(isAbsolute, "Upload paths must be absolute.");
+export const absolutePath = z.string().min(1).refine(isAbsolute, "Upload paths must be absolute.");
 
 export const UploadSchema = z
   .object({

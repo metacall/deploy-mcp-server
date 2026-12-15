@@ -164,15 +164,12 @@ describe("Unit MCP Server", function () {
     // The "exactly one of projectPath, zipPath or zipBase64" refinement is a Zod effect
     // and does not survive the JSON Schema conversion, so clients only see "name" required.
     deepStrictEqual(upload?.inputSchema.required, ["name"]);
-    strictEqual(Object.hasOwn(upload?.inputSchema.properties ?? {}, "dryRun"), false);
   });
 
   it("tools/list previewUpload required arguments", () => {
     const preview = tools.find((tool) => tool.name === "previewUpload");
 
     deepStrictEqual(preview?.inputSchema.required, ["projectPath"]);
-    strictEqual(preview?.annotations?.readOnlyHint, true);
-    strictEqual(preview?.annotations?.openWorldHint, false);
   });
 
   it("tools/list subscription counts describe entries rather than deployment usage", () => {

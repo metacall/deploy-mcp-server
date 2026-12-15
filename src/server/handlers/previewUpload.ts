@@ -4,6 +4,7 @@ import { PreviewUploadSchema } from "../schemas/previewUpload.schema.js";
 import { createToolHandler } from "../toolFactory.js";
 import type { MCPToolDefinition } from "../types.js";
 
+// Preview a local project package without uploading it.
 export const previewUploadTool: MCPToolDefinition = {
   name: "previewUpload",
   description:
