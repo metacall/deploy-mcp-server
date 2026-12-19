@@ -7,7 +7,7 @@ export interface MCPToolDefinition {
   description: string;
   schema: ZodSchema<any>;
   // Behavioural hints clients use to decide what may run without confirmation.
-  // Every tool reaches a remote FaaS, so index.ts defaults openWorldHint to true.
+  // Most tools reach a remote FaaS, so index.ts defaults openWorldHint to true unless a local-only tool overrides it.
   annotations?: ToolAnnotations;
   execute: (args: unknown) => Promise<any>;
 }

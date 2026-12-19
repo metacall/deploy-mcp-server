@@ -4,6 +4,7 @@ import { refreshTokenTool } from "./refreshToken.js";
 import { inspectTool } from "./inspect.js";
 import { inspectByNameTool } from "./inspectByName.js";
 import { listSubscriptionsTool } from "./listSubscriptions.js";
+import { previewUploadTool } from "./previewUpload.js";
 import { uploadTool } from "./upload.js";
 import { deployTool } from "./deploy.js";
 import { addTool } from "./add.js";
@@ -23,6 +24,7 @@ export const tools = [
   inspectTool,
   inspectByNameTool,
   listSubscriptionsTool,
+  previewUploadTool,
   uploadTool,
   deployTool,
   addTool,

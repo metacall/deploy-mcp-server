@@ -1,15 +1,11 @@
 import { createReadStream } from "node:fs";
 import { extname } from "node:path";
-import {
-  generateJsonsFromFiles,
-  generatePackage,
-  PackageError
-} from "@metacall/protocol";
 import { api } from "../../protocol/client.js";
 import { createToolHandler } from "../toolFactory.js";
 import { UploadSchema } from "../schemas/upload.schema.js";
 import type { MCPToolDefinition } from "../types.js";
 import { zip } from "../../utils/zip.js";
+import { discoverProject } from "../../utils/package.js";
 import { getWorkspaceRoot, workspacePath } from "../../utils/workspace.js";
 import { assertUploadSize, bufferUpload, decodeZipBase64 } from "../../utils/uploadLimits.js";
 
@@ -31,34 +27,9 @@ export const uploadTool: MCPToolDefinition = {
       let bytes: Buffer;
 
       if (projectPath) {
-        const { path: rootPath } = await workspacePath(await getWorkspaceRoot(), projectPath, "directory");
-
-        const descriptor = await generatePackage(rootPath);
-
-        switch (descriptor.error) {
-          case PackageError.Empty: {
-            throw new Error(`The directory you specified (${rootPath}) is empty.`);
-          }
-          case PackageError.JsonNotFound: {
-            // metacall/deploy asks which languages and scripts to load at this point. Without
-            // a terminal every detected language is taken, except the "file" catch-all, which
-            // matches any extension and would load the whole project as static files.
-            jsons = generateJsonsFromFiles(descriptor.files).filter(
-              (json) => json.language_id !== "file"
-            );
-
-            if (jsons.length === 0) {
-              throw new Error(`No metacall.json found in ${rootPath} and no scripts to generate one from, add a metacall.json.`);
-            }
-            break;
-          }
-        }
-
-        runners = descriptor.runners;
-        const generatedFiles = Object.fromEntries(jsons.map(json => [
-          `metacall-${json.language_id}.json`, JSON.stringify(json)
-        ]));
-        bytes = await zip(rootPath, descriptor.files, undefined, generatedFiles);
+        const { rootPath, files, runners: detectedRunners, generatedFiles } = await discoverProject(projectPath);
+        runners = detectedRunners;
+        bytes = await zip(rootPath, files, undefined, generatedFiles);
         jsons = [];
       }
       else if (zipPath) {

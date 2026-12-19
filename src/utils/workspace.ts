@@ -1,5 +1,5 @@
 import { realpath, stat } from "node:fs/promises";
-import { isAbsolute, relative, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 
 export const getWorkspaceRoot = async (): Promise<string> => {
   const configured = process.env.METACALL_WORKSPACE_ROOT;
@@ -31,4 +31,25 @@ export const workspacePath = async (
     throw new Error(kind === "directory" ? "Upload path is not a directory." : "Upload path must be a regular file.");
   }
   return { path, stats };
+};
+
+export const resolveProjectFiles = async (
+  source: string,
+  files: string[],
+  generatedNames: string[]
+) => {
+  const root = await getWorkspaceRoot();
+  // Validate every discovered file before opening or reporting archive entries.
+  // Protocol discovery itself follows symlinks; this check prevents packaging escapes.
+  const entries = [];
+  for (const name of files) {
+    const path = resolve(source, name);
+    if (isAbsolute(name) || !isWithin(source, path)) throw new Error("Invalid project archive path.");
+    entries.push({ name, ...await workspacePath(root, path, "file") });
+  }
+  for (const name of generatedNames) {
+    if (isAbsolute(name) || !isWithin(source, resolve(source, name))) throw new Error("Invalid project archive path.");
+    if (files.includes(name)) throw new Error("Generated archive entry conflicts with a project file.");
+  }
+  return entries;
 };

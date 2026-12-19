@@ -17,6 +17,7 @@ describe("Upload filesystem boundary", () => {
     METACALL_WORKSPACE_ROOT: process.env.METACALL_WORKSPACE_ROOT
   };
   let uploadTool: MCPToolDefinition;
+  let previewUploadTool: MCPToolDefinition;
   let temporary: string;
   let workspace: string;
   let outside: string;
@@ -28,6 +29,9 @@ describe("Upload filesystem boundary", () => {
 
   const upload = (source: Record<string, unknown>) =>
     uploadTool.execute({ name: "fixture", ...source });
+
+  const preview = (projectPath: string) =>
+    previewUploadTool.execute({ projectPath });
 
   const denied = async (source: Record<string, unknown>, error: RegExp) => {
     await rejects(upload(source), error);
@@ -67,6 +71,7 @@ describe("Upload filesystem boundary", () => {
     process.env.METACALL_TOKEN = "upload-test-token";
     process.env.METACALL_BASE_URL = "https://dashboard.metacall.io";
     ({ uploadTool } = await import("../server/handlers/upload.js"));
+    ({ previewUploadTool } = await import("../server/handlers/previewUpload.js"));
   });
 
   beforeEach(async () => {
@@ -243,6 +248,48 @@ describe("Upload filesystem boundary", () => {
       fs.createReadStream = original;
       syncBuiltinESMExports();
     }
+  });
+
+  it("previews a Node.js project and keeps unignored .env visible", async () => {
+    await mkdir(join(workspace, "src"));
+    await writeFile(join(workspace, "src", "index.js"), "exports.value = 1;");
+    await writeFile(join(workspace, "package.json"), '{"name":"fixture","version":"1.0.0"}');
+    await writeFile(join(workspace, ".env"), "EXAMPLE=fixture\n");
+    const result = await preview(workspace);
+    deepStrictEqual(
+      { ...result, files: [...result.files].sort() },
+      { files: [".env", "package.json", "src/index.js"], runners: ["nodejs"], jsons: ["metacall-node.json"] }
+    );
+  });
+
+  it("previews an existing metacall.json without generating another", async () => {
+    await writeFile(join(workspace, "index.js"), "exports.value = 1;");
+    await writeFile(join(workspace, "metacall.json"), '{"language_id":"node","path":".","scripts":["index.js"]}');
+    const result = await preview(workspace);
+    deepStrictEqual(
+      { ...result, files: [...result.files].sort() },
+      { files: ["index.js", "metacall.json"], runners: [], jsons: [] }
+    );
+  });
+
+  it("preview rejects an empty project", async () => {
+    await rejects(preview(workspace), /empty/i);
+  });
+
+  it("preview rejects a project without usable scripts or configuration", async () => {
+    await writeFile(join(workspace, "README.txt"), "plain text only");
+    await rejects(preview(workspace), /No metacall\.json found/i);
+  });
+
+  it("preview rejects a project outside the workspace", async () => {
+    await writeFile(join(outside, "index.js"), "exports.value = 1;");
+    await rejects(preview(outside), /outside.*workspace/i);
+  });
+
+  it("preview makes no network requests", async () => {
+    await writeFile(join(workspace, "index.js"), "exports.value = 1;");
+    await preview(workspace);
+    strictEqual(uploads.length, 0);
   });
 });
 

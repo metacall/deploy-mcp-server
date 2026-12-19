@@ -1,8 +1,7 @@
 import { createReadStream, type ReadStream } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
 import type { Readable } from "node:stream";
 import { ZipFile } from "yazl";
-import { getWorkspaceRoot, isWithin, workspacePath } from "./workspace.js";
+import { resolveProjectFiles } from "./workspace.js";
 import { bufferUpload, MAX_UPLOAD_BYTES } from "./uploadLimits.js";
 
 // Same layout as metacall/deploy: files come from protocol's generatePackage, already
@@ -13,19 +12,7 @@ export const zip = async (
   maxBytes = MAX_UPLOAD_BYTES,
   generatedFiles: Record<string, string> = {}
 ): Promise<Buffer> => {
-  const root = await getWorkspaceRoot();
-  // Validate every discovered file before opening any archive source. Protocol
-  // discovery itself follows symlinks; this check prevents packaging escapes.
-  const entries = [];
-  for (const name of files) {
-    const path = resolve(source, name);
-    if (isAbsolute(name) || !isWithin(source, path)) throw new Error("Invalid project archive path.");
-    entries.push({ name, ...await workspacePath(root, path, "file") });
-  }
-  for (const name of Object.keys(generatedFiles)) {
-    if (isAbsolute(name) || !isWithin(source, resolve(source, name))) throw new Error("Invalid project archive path.");
-    if (files.includes(name)) throw new Error("Generated archive entry conflicts with a project file.");
-  }
+  const entries = await resolveProjectFiles(source, files, Object.keys(generatedFiles));
 
   const archive = new ZipFile();
   const output = archive.outputStream as Readable;
